@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { SCENARIOS, type ScenarioDef } from './scenarios.js';
-import { nowSeconds, signGithub, signPayload } from './signing.js';
+import { providerOf } from './providers.js';
+import { nowSeconds } from './signing.js';
 import type {
   CheckResult,
   CrashLabConfig,
@@ -13,18 +14,21 @@ import type {
 
 type SignMode = 'valid' | 'invalid' | 'missing' | 'stale';
 
-async function deliver(config: CrashLabConfig, body: string, mode: SignMode): Promise<number> {
+async function deliver(
+  config: CrashLabConfig,
+  body: string,
+  mode: SignMode,
+  eventId: string = config.event.id,
+): Promise<number> {
+  const provider = providerOf(config.provider);
+  const header = config.signatureHeader ?? provider.signatureHeader;
+  const age = mode === 'stale' ? (config.staleSeconds ?? 600) : 0;
+  const secret = mode === 'invalid' ? provider.wrongSecret(config.secret) : config.secret;
+  const signed = provider.headers({ body, secret, eventId, timestamp: nowSeconds() - age });
   const headers = new Headers({ 'content-type': 'application/json' });
-  const github = config.provider === 'github';
-  const header = config.signatureHeader ?? (github ? 'x-hub-signature-256' : 'stripe-signature');
-  const sign = (secret: string) => (github ? signGithub(body, secret) : signPayload(body, secret));
-  if (mode === 'valid') headers.set(header, sign(config.secret));
-  if (mode === 'invalid') headers.set(header, sign(`${config.secret}_wrong`));
-  if (mode === 'stale')
-    headers.set(
-      header,
-      signPayload(body, config.secret, nowSeconds() - (config.staleSeconds ?? 600)),
-    );
+  for (const [k, v] of Object.entries(signed))
+    if (k !== provider.signatureHeader) headers.set(k, v);
+  if (mode !== 'missing') headers.set(header, signed[provider.signatureHeader] as string);
   const url = typeof config.target === 'string' ? config.target : 'http://crash-lab.local/webhook';
   const controller = new AbortController();
   const req = new Request(url, { method: 'POST', headers, body, signal: controller.signal });
@@ -67,6 +71,28 @@ function diff(expected: State, actual: State): string {
     .join('; ');
 }
 
+function retryStatusCheck(codes: number[]): CheckResult {
+  const name = 'http status';
+  const [first, retry] = codes as [number, number];
+  if (first >= 200 && first < 300)
+    return {
+      name,
+      status: 'fail',
+      detail: `The failed delivery returned ${first}. A 2xx tells the provider the event was handled, so it never retries and the work is lost.`,
+    };
+  if (retry < 200 || retry >= 300)
+    return {
+      name,
+      status: 'fail',
+      detail: `The retry after the failure returned ${retry}, expected 2xx.`,
+    };
+  return {
+    name,
+    status: 'pass',
+    detail: `Failed delivery returned ${first} (the provider retries), the retry returned ${retry}.`,
+  };
+}
+
 function statusCheck(def: ScenarioDef, codes: number[], timeoutMs: number): CheckResult {
   const name = 'http status';
   const timeouts = codes.filter((c) => c === TIMED_OUT).length;
@@ -78,6 +104,7 @@ function statusCheck(def: ScenarioDef, codes: number[], timeoutMs: number): Chec
     };
   if (codes.includes(0))
     return { name, status: 'fail', detail: 'Could not reach the target URL (connection failed).' };
+  if (def.expectation === 'retry') return retryStatusCheck(codes);
   const crashed = codes.filter((c) => c >= 500);
   if (crashed.length)
     return {
@@ -121,23 +148,21 @@ async function runScenario(def: ScenarioDef, config: CrashLabConfig): Promise<Sc
   let codes: number[] = [];
   let state: CheckResult;
 
-  if (def.id === 'stale-timestamp' && config.provider === 'github') {
-    return finish(
+  if (def.id === 'stale-timestamp' && !providerOf(config.provider).timestamped) {
+    const scheme = config.provider ?? 'stripe';
+    return notTested(
       def,
       started,
-      [],
-      [
-        {
-          name: 'http status',
-          status: 'not-tested',
-          detail: 'GitHub signatures carry no timestamp.',
-        },
-        {
-          name: 'business state',
-          status: 'not-tested',
-          detail: 'Not applicable to the github scheme.',
-        },
-      ],
+      `${scheme} signatures carry no timestamp.`,
+      `Not applicable to the ${scheme} scheme.`,
+    );
+  }
+  if (def.id === 'retry-after-failure' && !adapter?.failNextEffect) {
+    return notTested(
+      def,
+      started,
+      'No `adapter.failNextEffect` configured.',
+      'Add `failNextEffect()` to your adapter: make the next business write throw once.',
     );
   }
   if (def.expectation === 'sequence' && !config.sequence) {
@@ -173,7 +198,12 @@ async function runScenario(def: ScenarioDef, config: CrashLabConfig): Promise<Sc
   if (def.id === 'malformed-json') codes = [await deliver(config, body.slice(0, -3), 'valid')];
   if (def.id === 'out-of-order')
     for (const e of [...(config.sequence?.events as WebhookEvent[])].reverse())
-      codes.push(await deliver(config, JSON.stringify(e), 'valid'));
+      codes.push(await deliver(config, JSON.stringify(e), 'valid', e.id));
+  if (def.id === 'retry-after-failure') {
+    await adapter?.failNextEffect?.();
+    codes.push(await deliver(config, body, 'valid'));
+    codes.push(await deliver(config, body, 'valid'));
+  }
 
   const after = await observe(config);
   const name = 'business state';
@@ -188,7 +218,7 @@ async function runScenario(def: ScenarioDef, config: CrashLabConfig): Promise<Sc
     state = d
       ? { name, status: 'fail', detail: `Final state is wrong after out-of-order delivery: ${d}.` }
       : { name, status: 'pass', detail: 'Final state matches the expected outcome.' };
-  } else if (def.expectation === 'accept-once') {
+  } else if (def.expectation === 'accept-once' || def.expectation === 'retry') {
     if (!once) {
       state = { name, status: 'not-tested', detail: 'No `expect.once` configured.' };
     } else {
@@ -213,6 +243,18 @@ async function runScenario(def: ScenarioDef, config: CrashLabConfig): Promise<Sc
       : { name, status: 'pass', detail: 'State unchanged.' };
   }
   return finish(def, started, codes, [statusCheck(def, codes, timeoutOf(config)), state]);
+}
+
+function notTested(def: ScenarioDef, started: number, http: string, state: string): ScenarioResult {
+  return finish(
+    def,
+    started,
+    [],
+    [
+      { name: 'http status', status: 'not-tested', detail: http },
+      { name: 'business state', status: 'not-tested', detail: state },
+    ],
+  );
 }
 
 function finish(
@@ -242,6 +284,7 @@ function finish(
 
 /** Run every (or the selected) crash scenario against your handler, one at a time. */
 export async function runCrashLab(config: CrashLabConfig): Promise<CrashLabResult> {
+  providerOf(config.provider); // fail fast on an unknown provider
   if (
     config.timeoutMs !== undefined &&
     !(Number.isFinite(config.timeoutMs) && config.timeoutMs > 0)
