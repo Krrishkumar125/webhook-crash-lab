@@ -9,7 +9,7 @@ const port = Number(process.env.PORT ?? 3001);
 const { app, store } = createHonoApp(secret);
 
 // Inspection endpoints for crash-lab's HTTP adapter. A real app would expose the numbers it
-// asserts on through its own test helpers instead; these two exist so this text-free demo can.
+// asserts on through its own test helpers instead; these two exist so this database-free demo can.
 app.get('/crash-lab/state', (c) => c.json(store.snapshot()));
 app.post('/crash-lab/reset', (c) => {
   store.reset();

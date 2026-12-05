@@ -52,8 +52,11 @@ webhook-crash-lab: checkout.session.completed
   PASS  missing-signature      No signature header
   PASS  stale-timestamp        Old, replayed delivery
   PASS  malformed-json         Broken JSON body
+  SKIP  retry-after-failure    Retry after a failed write
+        http status: No `adapter.failNextEffect` configured.
+        business state: Add `failNextEffect()` to your adapter: make the next business write throw once.
 
-  7 passed, 0 failed, 1 not tested
+  7 passed, 0 failed, 2 not tested
 ```
 
 `out-of-order` stays "not tested" until the config declares a `sequence` of events; crash-lab reports
