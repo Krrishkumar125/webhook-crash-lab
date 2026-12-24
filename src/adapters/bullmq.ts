@@ -36,6 +36,7 @@ export function bullmqAdapter({
 
 /** Merge several adapters (e.g. your DB + a BullMQ queue) into one. */
 export function combineAdapters(...adapters: StateAdapter[]): StateAdapter {
+  const failers = adapters.filter((a) => typeof a.failNextEffect === 'function');
   return {
     reset: async () => {
       for (const a of adapters) await a.reset();
@@ -48,5 +49,12 @@ export function combineAdapters(...adapters: StateAdapter[]): StateAdapter {
       for (const a of adapters) Object.assign(out, await a.observe());
       return out;
     },
+    ...(failers.length > 0
+      ? {
+          failNextEffect: async () => {
+            for (const a of failers) await a.failNextEffect?.();
+          },
+        }
+      : {}),
   };
 }

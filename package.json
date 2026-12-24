@@ -1,6 +1,6 @@
 {
   "name": "webhook-crash-lab",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Crash-test webhook handlers (Stripe, GitHub, Razorpay, Standard Webhooks): duplicate, out-of-order, forged deliveries.",
   "license": "MIT",
   "author": "Krrish Kumar (https://github.com/Krrishkumar125)",
@@ -97,7 +97,7 @@
     "eslint": "^10.13.0",
     "express": "^5.3.0",
     "globals": "^17.13.0",
-    "hono": "^4.13.21",
+    "hono": "^4.13.28",
     "ioredis": "^6.0.0",
     "prettier": "^3.9.10",
     "publint": "^0.3.25",

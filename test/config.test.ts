@@ -1,10 +1,10 @@
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { main } from '../src/cli.js';
-import { findConfig, loadConfig } from '../src/config.js';
+import { findConfig, loadConfig, STARTER_CONFIG, writeStarterConfig } from '../src/config.js';
 
 import * as lab from '../src/index.js';
 
@@ -115,5 +115,17 @@ describe('loadConfig', () => {
     expect(findConfig(dir)).toBe(join(dir, 'crash-lab.config.ts'));
     writeFileSync(join(dir, 'crash-lab.config.mjs'), '');
     expect(findConfig(dir)).toBe(join(dir, 'crash-lab.config.mjs'));
+  });
+});
+
+describe('writeStarterConfig', () => {
+  it('writes the starter config relative to cwd and refuses to overwrite', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'wcl-starter-'));
+    const written = writeStarterConfig('nested/crash-lab.config.mjs', dir);
+    expect(written).toBe(join(dir, 'nested/crash-lab.config.mjs'));
+    expect(readFileSync(written, 'utf8')).toBe(STARTER_CONFIG);
+    expect(() => writeStarterConfig('nested/crash-lab.config.mjs', dir)).toThrow(
+      /Refusing to overwrite/,
+    );
   });
 });

@@ -91,6 +91,15 @@ describe('unconfigured invariants', () => {
     const result = await runCrashLab({ ...demoConfig('fixed'), scenarios: ['single-valid'] });
     expect(result.scenarios.map((s) => s.id)).toEqual(['single-valid']);
   });
+
+  it('rejects unknown scenario ids with a clear error', async () => {
+    await expect(
+      runCrashLab({
+        ...demoConfig('fixed'),
+        scenarios: ['duplicate-concurent' as never],
+      }),
+    ).rejects.toThrow(/Unknown scenario "duplicate-concurent".*single-valid/);
+  });
 });
 
 describe('URL targets', () => {
