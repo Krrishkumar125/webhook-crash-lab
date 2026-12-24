@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.0 (2026-12-24)
+
+- Export `STARTER_CONFIG` and `writeStarterConfig(file?, cwd?)` so tooling (such as `webhook-crash-lab-mcp`) can write the same starter config as `webhook-crash-lab init` without duplicating the template.
+- Fix `combineAdapters()` dropping `failNextEffect`, which caused `retry-after-failure` to report "not tested" when combining a database adapter with `bullmqAdapter()`.
+- Fix `runCrashLab()` silently ignoring unknown scenario IDs in `config.scenarios`; it now throws an error listing the unknown and known IDs.
+- Update dev dependency `hono` to `^4.13.28` to clear GHSA-fchq-xxfc-3c5m.
+- Docs: link the Hono example from the README.
+
 ## 0.4.0 (2026-11-26)
 
 - New scenario `retry-after-failure`: your adapter's optional `failNextEffect()` makes the next business write throw once, crash-lab delivers the event, then delivers it again as the provider retry. It fails handlers that save the event id before the write (the retry is skipped as a duplicate and the payment is lost) and handlers that answer 2xx after a failed write (the provider never retries). Not tested when the adapter has no `failNextEffect`.

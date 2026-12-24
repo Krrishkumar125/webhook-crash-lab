@@ -290,6 +290,14 @@ export async function runCrashLab(config: CrashLabConfig): Promise<CrashLabResul
     !(Number.isFinite(config.timeoutMs) && config.timeoutMs > 0)
   )
     throw new Error(`timeoutMs must be a positive number of milliseconds, got ${config.timeoutMs}`);
+  if (config.scenarios) {
+    const known = SCENARIOS.map((s) => s.id);
+    for (const id of config.scenarios) {
+      if (!known.includes(id)) {
+        throw new Error(`Unknown scenario "${id}". Known: ${known.join(', ')}`);
+      }
+    }
+  }
   const startedAt = new Date().toISOString();
   const defs = SCENARIOS.filter((s) => !config.scenarios || config.scenarios.includes(s.id));
   const scenarios: ScenarioResult[] = [];
